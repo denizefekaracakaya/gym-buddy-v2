@@ -1,3 +1,5 @@
+import type { EquipmentType } from './lib/equipment.ts';
+
 export enum NavigationTab {
   WORKOUTS = 'Egzersizler',
   RECIPES = 'Tarifler',
@@ -32,6 +34,8 @@ export interface Exercise {
   imageUrl?: string;
   /** Muscle group the exercise targets in a multi-group plan (AI-assigned). */
   muscleGroup?: string;
+  /** AI-assigned equipment category. Optional so older data stays valid; new plans require it (lib/equipment). */
+  equipmentType?: EquipmentType;
 }
 
 export interface CalorieFormData {

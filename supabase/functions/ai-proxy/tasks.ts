@@ -18,6 +18,7 @@ import {
     type Goal,
     type Sex,
 } from '../../../lib/fitness.ts';
+import { EQUIPMENT_LABELS, EQUIPMENT_TYPES, isEquipmentType, type EquipmentType } from '../../../lib/equipment.ts';
 import { ALL_BODY, MUSCLE_GROUPS, normalizeMuscleGroups } from '../../../lib/muscleGroups.ts';
 
 export class InputError extends Error {}
@@ -86,12 +87,46 @@ const JSON_CONFIG = { responseMimeType: 'application/json' };
 
 // ---------- tasks ----------
 
-const EQUIPMENT = ['any', 'machine', 'free_weights', 'bodyweight'] as const;
-const EQUIPMENT_PROMPT: Record<(typeof EQUIPMENT)[number], string> = {
-    machine: 'Sadece spor salonu makineleri kullanılarak.',
-    free_weights: 'Sadece serbest ağırlıklar (dumbbell, barbell, kettlebell) kullanılarak.',
-    bodyweight: 'Sadece vücut ağırlığı kullanılarak.',
-    any: 'Çeşitli ekipmanlar (makineler, serbest ağırlıklar, vücut ağırlığı) kullanılabilir.',
+const LEGACY_EQUIPMENT = ['any', ...EQUIPMENT_TYPES] as const;
+const EQUIPMENT_DETAIL: Record<EquipmentType, string> = {
+    machine: 'spor salonu makineleri ve kablo istasyonları',
+    free_weights: 'dumbbell, barbell, kettlebell',
+    bodyweight: 'ek ağırlık ve makine kullanılmayan hareketler',
+};
+
+/**
+ * Allowed equipment categories of a plan, in a fixed order ([] = all).
+ * - `equipmentTypes` (new apps): [] for all equipment, otherwise 1–3 distinct
+ *   known categories. Duplicates are rejected.
+ * - `equipment` (beta.1–beta.4): one category, or 'any' for all.
+ * `equipmentTypes` wins when both are sent, but then they must mean the same.
+ * Anything else is an error; invalid input never falls back to "all".
+ */
+const planEquipment = (input: Record<string, unknown>): EquipmentType[] => {
+    const legacy = (): EquipmentType[] => {
+        const v = oneOf(input, 'equipment', LEGACY_EQUIPMENT);
+        return v === 'any' ? [] : [v];
+    };
+    const raw = input.equipmentTypes;
+    if (raw === undefined) return legacy();
+    if (!Array.isArray(raw) || raw.length > EQUIPMENT_TYPES.length) throw new InputError("'equipmentTypes' geçersiz.");
+    if (!raw.every(isEquipmentType)) throw new InputError("'equipmentTypes' bilinmeyen ekipman türü içeriyor.");
+    if (new Set(raw).size !== raw.length) throw new InputError("'equipmentTypes' tekrar eden değer içeriyor.");
+    const types = EQUIPMENT_TYPES.filter((t) => raw.includes(t));
+    if (input.equipment !== undefined && legacy().join() !== types.join()) {
+        throw new InputError("'equipment' ve 'equipmentTypes' çelişiyor.");
+    }
+    return types;
+};
+
+const equipmentPrompt = (types: readonly EquipmentType[]): string => {
+    const allowed = types.length ? types : EQUIPMENT_TYPES;
+    const banned = EQUIPMENT_TYPES.filter((t) => !allowed.includes(t));
+    const list = allowed.map((t) => `  - ${EQUIPMENT_LABELS[t]} (${EQUIPMENT_DETAIL[t]})`).join('\n');
+    if (banned.length === 0) return `Çeşitli ekipmanlar kullanılabilir. Şu kategorilerin tamamı serbest:\n${list}`;
+    return `Yalnızca şu kategorilerdeki egzersizleri kullan:
+${list}
+  Yasak kategoriler: ${banned.map((t) => EQUIPMENT_LABELS[t]).join(', ')}. Bu kategorilerden hiçbir egzersiz ekleme.`;
 };
 
 /**
@@ -109,7 +144,8 @@ const planGroups = (input: Record<string, unknown>): string[] => {
 const workoutPlan: TaskDef = {
     build(input) {
         const groups = planGroups(input);
-        const equipment = oneOf(input, 'equipment', EQUIPMENT);
+        const equipment = planEquipment(input);
+        const equipmentValues = (equipment.length ? equipment : EQUIPMENT_TYPES).map((t) => `"${t}" (${EQUIPMENT_LABELS[t]})`).join(', ');
         const frequency = reqStr(input, 'frequency', 20);
         const duration = reqStr(input, 'duration', 20);
         const multi = groups.length > 1;
@@ -128,7 +164,7 @@ Bana aşağıdaki kriterlere uygun, yaratıcı ve etkili bir antrenman programı
 
 Kriterler:
 - Hedef Kas ${multi ? 'Grupları (aynı gün)' : 'Grubu'}: ${target}
-- Ekipman Tercihi: ${EQUIPMENT_PROMPT[equipment]}
+- Ekipman Tercihi: ${equipmentPrompt(equipment)}
 - Antrenman Sıklığı: Haftada ${frequency}
 - Antrenman Süresi: Ortalama ${duration}
 
@@ -141,10 +177,11 @@ Her egzersiz için şu alanları içeren bir JSON dizisi döndür:
 - 'description': Nasıl yapılacağına dair Türkçe açıklama.
 - 'keyPoints': 3-4 maddelik Türkçe püf noktaları listesi (string array).
 - 'imagePromptEn': Bu egzersizi yapan birini gösteren, fotoğraf kalitesinde görsel oluşturmak için detaylı İngilizce komut.${multi ? "\n- 'muscleGroup': Egzersizin çalıştırdığı kas grubu (yukarıdaki listeden biri)." : ''}
+- 'equipmentType': Egzersizin gerçekten kullandığı ekipman kategorisi. Değer tam olarak şunlardan biri olsun: ${equipmentValues}. Uymayan bir egzersizi yanlış etiketleme, onun yerine uygun bir egzersiz seç.
 
 Yanıt SADECE JSON formatında olsun. Şema:
 [
-    { "name": "...", "description": "...", "keyPoints": ["..."], "imagePromptEn": "..."${multi ? ', "muscleGroup": "..."' : ''} }
+    { "name": "...", "description": "...", "keyPoints": ["..."], "imagePromptEn": "...", "equipmentType": "..."${multi ? ', "muscleGroup": "..."' : ''} }
 ]`;
         return { model: 'text', contents: userText(prompt), generationConfig: JSON_CONFIG };
     },

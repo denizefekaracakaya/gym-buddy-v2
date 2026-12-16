@@ -301,3 +301,94 @@ describe('workoutPlan muscle groups', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 });
+
+describe('workoutPlan equipment', () => {
+    const LABELS = { machine: 'Makine', free_weights: 'Serbest Ağırlık', bodyweight: 'Vücut Ağırlığı' };
+    const ALL = Object.keys(LABELS) as (keyof typeof LABELS)[];
+    const send = (input: Record<string, unknown>) =>
+        handle(
+            req({ task: 'workoutPlan', input: { muscleGroups: ['Göğüs', 'Omuz'], frequency: '3 gün', duration: '1 saat', ...input } }),
+            env,
+            { ...deps, limiter: new RateLimiter(100, 1000) },
+        );
+    const sentPrompt = () => {
+        const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+        return body.contents[0].parts[0].text as string;
+    };
+    const item = { name: 'Chest Press', description: 'd', keyPoints: [], imagePromptEn: '', muscleGroup: 'Göğüs', equipmentType: 'machine' };
+    beforeEach(() => {
+        fetchMock.mockImplementation(async () => geminiReply(JSON.stringify([item])));
+    });
+
+    /** The prompt lists exactly `allowed`, bans the rest, and only offers allowed metadata values. */
+    const expectPrompt = (allowed: readonly (keyof typeof LABELS)[]) => {
+        const prompt = sentPrompt();
+        const banned = ALL.filter((t) => !allowed.includes(t));
+        for (const t of allowed) {
+            expect(prompt).toContain(`  - ${LABELS[t]} (`);
+            expect(prompt).toContain(`"${t}"`);
+        }
+        for (const t of banned) {
+            expect(prompt).not.toContain(`  - ${LABELS[t]} (`);
+            expect(prompt).not.toContain(`"${t}"`);
+        }
+        if (banned.length) expect(prompt).toContain(`Yasak kategoriler: ${banned.map((t) => LABELS[t]).join(', ')}.`);
+        else expect(prompt).not.toContain('Yasak kategoriler');
+        // Muscle, frequency and duration rules are still there.
+        expect(prompt).toContain('"Göğüs", "Omuz"');
+        expect(prompt).toContain('HEPSİNİ');
+        expect(prompt).toContain('Haftada 3 gün');
+        expect(prompt).toContain('Ortalama 1 saat');
+    };
+
+    it.each([
+        [['machine']],
+        [['free_weights']],
+        [['bodyweight']],
+        [['machine', 'free_weights']],
+        [['machine', 'bodyweight']],
+        [['free_weights', 'bodyweight']],
+        [['machine', 'free_weights', 'bodyweight']],
+    ] as (keyof typeof LABELS)[][][])('accepts %j and restricts the prompt to it', async (types) => {
+        const res = await send({ equipmentTypes: types });
+        expect(res.status).toBe(200);
+        expectPrompt(types);
+        expect((await res.json()).result.exercises[0]).toMatchObject({ muscleGroup: 'Göğüs', equipmentType: 'machine' });
+    });
+
+    it('an empty array means all equipment', async () => {
+        expect((await send({ equipmentTypes: [] })).status).toBe(200);
+        expectPrompt(ALL);
+    });
+
+    it.each(['any', 'machine', 'free_weights', 'bodyweight'] as const)('still accepts the legacy equipment "%s"', async (equipment) => {
+        expect((await send({ equipment })).status).toBe(200);
+        expectPrompt(equipment === 'any' ? ALL : [equipment]);
+    });
+
+    it('accepts both fields when they agree', async () => {
+        expect((await send({ equipmentTypes: ['machine'], equipment: 'machine' })).status).toBe(200);
+        expectPrompt(['machine']);
+    });
+
+    it.each([
+        ['unknown value', { equipmentTypes: ['laser'] }],
+        ['"any" inside the array', { equipmentTypes: ['any'] }],
+        ['one unknown next to a valid one', { equipmentTypes: ['machine', 'laser'] }],
+        ['string instead of array', { equipmentTypes: 'machine' }],
+        ['null (empty explicit)', { equipmentTypes: null }],
+        ['object', { equipmentTypes: {} }],
+        ['non-string items', { equipmentTypes: [1] }],
+        ['more than three', { equipmentTypes: ['machine', 'free_weights', 'bodyweight', 'machine'] }],
+        ['duplicates', { equipmentTypes: ['machine', 'machine'] }],
+        ['empty array contradicting a legacy restriction', { equipmentTypes: [], equipment: 'machine' }],
+        ['conflicting fields', { equipmentTypes: ['machine', 'bodyweight'], equipment: 'any' }],
+        ['invalid array is not rescued by a valid legacy value', { equipmentTypes: ['laser'], equipment: 'any' }],
+        ['invalid legacy value', { equipment: 'laser' }],
+        ['empty legacy value', { equipment: '' }],
+        ['neither field', {}],
+    ])('rejects %s without calling Gemini', async (_, input) => {
+        expect((await send(input)).status).toBe(400);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});
