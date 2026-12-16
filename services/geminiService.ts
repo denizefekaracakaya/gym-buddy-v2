@@ -7,6 +7,7 @@ import { auth } from './supabase';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../supabase.config';
 import type { ChatMessage, Exercise, NutritionInfo, ParsedWorkout, WaterEstimation } from '../types';
 import type { ActivityLevel, Goal, Sex } from '../lib/fitness';
+import type { EquipmentType } from '../lib/equipment';
 
 export const AI_PROXY_URL = (import.meta.env.VITE_AI_PROXY_URL || `${SUPABASE_URL}/functions/v1/ai-proxy`).replace(/\/+$/, '');
 /** Builds can opt out with VITE_AI_DISABLED=true. */
@@ -87,16 +88,16 @@ export const getErrorMessage = (error: unknown): string => {
 
 // ---------- tasks ----------
 
-/** One workout day for one or more muscle groups (see lib/muscleGroups). */
+/** One workout day for one or more muscle groups (see lib/muscleGroups). `equipmentTypes: []` means all equipment. */
 export const generateWorkoutPlan = async (
     muscleGroups: string[],
-    equipment: string,
+    equipmentTypes: EquipmentType[],
     frequency: string,
     duration: string,
 ): Promise<Exercise[]> => {
     const { exercises } = await callAi<{ exercises: Exercise[] }>('workoutPlan', {
         muscleGroups,
-        equipment,
+        equipmentTypes,
         frequency,
         duration,
     });

@@ -6,6 +6,18 @@ import { generateWorkoutPlan, generateExerciseImage, getErrorMessage } from '../
 import type { Exercise } from '../types';
 import { MUSCLE_GROUPS, CheckCircleIcon, PlayIcon, DumbbellIcon } from '../constants';
 import { ALL_BODY, GROUP_SEPARATOR, dropUnselectedGroups, planCategoryName, toggleMuscleGroup, uncoveredGroups, volumeWarning } from '../lib/muscleGroups';
+import {
+    ALL_EQUIPMENT_LABEL,
+    EMPTY_EQUIPMENT_MESSAGE,
+    EQUIPMENT_LABELS,
+    EQUIPMENT_TYPES,
+    dropUnselectedEquipment,
+    equipmentSummary,
+    isValidSelection,
+    toEquipmentTypes,
+    toggleEquipment,
+    type EquipmentSelection,
+} from '../lib/equipment';
 import Spinner from './shared/Spinner';
 import Card from './shared/Card';
 import AiNotice, { aiAvailable } from './shared/AiNotice';
@@ -20,14 +32,6 @@ const ExerciseImagePlaceholder: React.FC<{ loading: boolean }> = ({ loading }) =
         {loading && <span className="text-xs text-slate-400 mt-2">Görsel hazırlanıyor…</span>}
     </div>
 );
-
-const EQUIPMENT_OPTIONS = ['Tümü', 'Makine', 'Serbest Ağırlık', 'Vücut Ağırlığı'];
-const equipmentMapping: { [key: string]: string } = {
-    'Tümü': 'any',
-    'Makine': 'machine',
-    'Serbest Ağırlık': 'free_weights',
-    'Vücut Ağırlığı': 'bodyweight'
-};
 
 const FREQUENCY_OPTIONS = [
     { label: '1 Gün', value: '1 gün' },
@@ -48,6 +52,21 @@ const DURATION_OPTIONS = [
     { label: '2 Saat', value: '2 saat' },
 ];
 
+/** Choices the shown plan was generated with (the form may change afterwards). */
+interface PlanDetails {
+    equipment: string;
+    frequency: string;
+    duration: string;
+}
+
+/** Number of exercises left out of the plan, by reason. */
+interface DroppedCounts {
+    muscle: number;
+    equipment: number;
+    unclassified: number;
+}
+const NONE_DROPPED: DroppedCounts = { muscle: 0, equipment: 0, unclassified: 0 };
+
 interface WorkoutPlannerProps {
     isLoggedIn: boolean;
     onSavePlan: (exercises: Exercise[], muscleGroup: string) => void;
@@ -59,7 +78,8 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
     const [selectedMuscles, setSelectedMuscles] = useState<string[]>([MUSCLE_GROUPS[0]]);
     /** Groups the shown plan was generated for (the chips may change afterwards). */
     const [planGroups, setPlanGroups] = useState<string[]>([]);
-    const [selectedEquipment, setSelectedEquipment] = useState<string>(EQUIPMENT_OPTIONS[0]);
+    const [equipment, setEquipment] = useState<EquipmentSelection>({ mode: 'all' });
+    const [planDetails, setPlanDetails] = useState<PlanDetails | null>(null);
     
     // New state for Step 3
     const [selectedFrequency, setSelectedFrequency] = useState<string>(FREQUENCY_OPTIONS[2].value); // Default 3 days
@@ -69,7 +89,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
     const [isSaved, setIsSaved] = useState<boolean>(false);
-    const [droppedCount, setDroppedCount] = useState<number>(0);
+    const [dropped, setDropped] = useState<DroppedCounts>(NONE_DROPPED);
     const [images, setImages] = useState<Record<number, string | 'loading' | 'failed'>>({});
     const planId = useRef(0);
     const canUseAi = aiAvailable(isLoggedIn);
@@ -112,24 +132,31 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
         setExercises(null);
         setImages({});
         setIsSaved(false); // Reset save state for new plan
-        setDroppedCount(0);
+        setDropped(NONE_DROPPED);
         try {
-            const equipmentKey = equipmentMapping[selectedEquipment];
-            // Pass new parameters to the service
+            const equipmentTypes = toEquipmentTypes(equipment);
             const groups = [...selectedMuscles];
-            const plan = await generateWorkoutPlan(groups, equipmentKey, selectedFrequency, selectedDuration);
+            const plan = await generateWorkoutPlan(groups, equipmentTypes, selectedFrequency, selectedDuration);
             // An exercise tagged with a group the user did not pick is a model slip: leave it out.
-            const { kept, dropped } = dropUnselectedGroups(groups, plan);
-            if (kept.length === 0) throw new Error('Plan seçilen kas gruplarına uymadı. Lütfen tekrar deneyin.');
+            const byGroup = dropUnselectedGroups(groups, plan);
+            if (byGroup.kept.length === 0) throw new Error('Plan seçilen kas gruplarına uymadı. Lütfen tekrar deneyin.');
+            // Same for equipment; without a valid category it cannot be checked, so it is left out too.
+            const byEquipment = dropUnselectedEquipment(equipmentTypes, byGroup.kept);
+            if (byEquipment.kept.length === 0) throw new Error('Plan seçilen ekipman türlerine uymadı. Lütfen tekrar deneyin.');
             setPlanGroups(groups);
-            setDroppedCount(dropped.length);
-            setExercises(kept);
+            setPlanDetails({ equipment: equipmentSummary(equipment), frequency: selectedFrequency, duration: selectedDuration });
+            setDropped({
+                muscle: byGroup.dropped.length,
+                equipment: byEquipment.disallowed.length,
+                unclassified: byEquipment.unclassified.length,
+            });
+            setExercises(byEquipment.kept);
         } catch (err: any) {
             setError(getErrorMessage(err));
         } finally {
             setIsLoading(false);
         }
-    }, [selectedMuscles, selectedEquipment, selectedFrequency, selectedDuration]);
+    }, [selectedMuscles, equipment, selectedFrequency, selectedDuration]);
 
     const handleSaveClick = useCallback(() => {
         if (!exercises) return;
@@ -197,21 +224,40 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                     )}
                 </div>
 
-                <h3 className="text-lg font-semibold text-slate-300 mb-3 mt-6">2. Ekipman Türü Seçin</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-                     {EQUIPMENT_OPTIONS.map((equip) => (
-                        <button
-                            key={equip}
-                            onClick={() => setSelectedEquipment(equip)}
-                            className={`px-2 sm:px-4 py-2.5 min-h-[44px] text-sm font-semibold rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900 focus:ring-blue-500 ${
-                                selectedEquipment === equip
-                                    ? 'bg-indigo-600 text-white shadow'
-                                    : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                            }`}
-                        >
-                            {equip}
-                        </button>
-                    ))}
+                <h3 className="text-lg font-semibold text-slate-300 mb-1 mt-6">2. Ekipman Türlerini Seçin</h3>
+                <p className="text-xs text-slate-400 mb-3">
+                    Birden fazla tür seçebilirsiniz. "{ALL_EQUIPMENT_LABEL}" tek başına seçilir.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" role="group" aria-label="Ekipman türleri">
+                    {([null, ...EQUIPMENT_TYPES] as const).map((type) => {
+                        const selected =
+                            type === null ? equipment.mode === 'all' : equipment.mode === 'selected' && equipment.types.includes(type);
+                        return (
+                            <button
+                                key={type ?? 'all'}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => setEquipment((prev) => (type === null ? { mode: 'all' } : toggleEquipment(prev, type)))}
+                                className={`flex items-center justify-center gap-1 px-2 sm:px-4 py-2.5 min-h-[44px] text-sm font-semibold rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900 focus:ring-blue-500 ${
+                                    selected
+                                        ? 'bg-indigo-600 text-white shadow ring-1 ring-indigo-300/60'
+                                        : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+                                }`}
+                            >
+                                {selected && <span aria-hidden="true">✓</span>}
+                                <span className="min-w-0">{type === null ? ALL_EQUIPMENT_LABEL : EQUIPMENT_LABELS[type]}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="mt-3 mb-6" aria-live="polite">
+                    {isValidSelection(equipment) ? (
+                        <p className="text-sm text-slate-300 break-words" data-testid="selected-equipment">
+                            Seçilen ekipmanlar: <span className="font-semibold text-white">{equipmentSummary(equipment)}</span>
+                        </p>
+                    ) : (
+                        <p className="text-sm text-amber-300">{EMPTY_EQUIPMENT_MESSAGE}</p>
+                    )}
                 </div>
 
                 <h3 className="text-lg font-semibold text-slate-300 mb-3 mt-6">3. Program Detayları</h3>
@@ -246,7 +292,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
 
                 <button
                     onClick={handleGeneratePlan}
-                    disabled={isLoading || !canUseAi || selectedMuscles.length === 0}
+                    disabled={isLoading || !canUseAi || selectedMuscles.length === 0 || !isValidSelection(equipment)}
                     className="mt-6 w-full bg-blue-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-blue-500 disabled:bg-blue-400/50 disabled:cursor-not-allowed transition-colors duration-300 flex items-center justify-center gap-2 shadow-lg shadow-blue-900/20"
                 >
                     {isLoading ? 'Plan Oluşturuluyor...' : 'Antrenman Planı Oluştur'}
@@ -262,7 +308,12 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                         <div>
                              <h2 className="text-2xl font-bold text-white">Sizin İçin Oluşturulan Plan</h2>
                              <p className="text-slate-300 text-sm mt-1 break-words">{planGroups.join(GROUP_SEPARATOR)}</p>
-                             <p className="text-slate-400 text-sm mt-1">{selectedFrequency} / hafta • {selectedDuration} / antrenman</p>
+                             {planDetails && (
+                                 <div data-testid="plan-details">
+                                     <p className="text-slate-300 text-sm mt-1 break-words">Ekipman: {planDetails.equipment}</p>
+                                     <p className="text-slate-400 text-sm mt-1">{planDetails.frequency} / hafta • {planDetails.duration} / antrenman</p>
+                                 </div>
+                             )}
                         </div>
                         <button
                             onClick={handleSaveClick}
@@ -283,10 +334,16 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                             Plan şu bölgeler için egzersiz içermiyor: {missing.join(', ')}. Planı yeniden oluşturabilir veya eksik hareketi Not Defteri'nde ekleyebilirsiniz.
                         </p>
                     )}
-                    {droppedCount > 0 && (
+                    {dropped.muscle > 0 && (
                         <p className="mx-2 mb-4 rounded-lg border border-slate-600/40 bg-slate-800/60 p-3 text-sm text-slate-300" role="note" data-testid="dropped-note">
-                            Seçmediğiniz bir kas grubuna ait {droppedCount} egzersiz plandan çıkarıldı.
+                            Seçmediğiniz bir kas grubuna ait {dropped.muscle} egzersiz plandan çıkarıldı.
                         </p>
+                    )}
+                    {(dropped.equipment > 0 || dropped.unclassified > 0) && (
+                        <div className="mx-2 mb-4 space-y-1 rounded-lg border border-slate-600/40 bg-slate-800/60 p-3 text-sm text-slate-300" role="note" data-testid="dropped-equipment-note">
+                            {dropped.equipment > 0 && <p>Seçmediğiniz ekipman türlerini kullanan {dropped.equipment} egzersiz plandan çıkarıldı.</p>}
+                            {dropped.unclassified > 0 && <p>Ekipman türü belirlenemeyen {dropped.unclassified} egzersiz plandan çıkarıldı.</p>}
+                        </div>
                     )}
                     <p className="mx-2 mb-4 text-xs text-slate-500">Öneriler genel bilgilendirme amaçlıdır, tıbbi tavsiye değildir. Ağrı veya sağlık sorununuz varsa bir uzmana danışın.</p>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -302,9 +359,16 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                                 ) : (
                                     <ExerciseImagePlaceholder loading={images[index] === 'loading'} />
                                 )}
-                                {multiPlan && exercise.muscleGroup && planGroups.includes(exercise.muscleGroup) && (
-                                    <span className="mb-2 w-fit rounded-full bg-blue-500/15 px-2.5 py-0.5 text-xs font-semibold text-blue-200">{exercise.muscleGroup}</span>
-                                )}
+                                <div className="mb-2 flex flex-wrap gap-2">
+                                    {multiPlan && exercise.muscleGroup && planGroups.includes(exercise.muscleGroup) && (
+                                        <span className="rounded-full bg-blue-500/15 px-2.5 py-0.5 text-xs font-semibold text-blue-200">{exercise.muscleGroup}</span>
+                                    )}
+                                    {exercise.equipmentType && (
+                                        <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold text-indigo-200" data-testid="equipment-badge">
+                                            {EQUIPMENT_LABELS[exercise.equipmentType]}
+                                        </span>
+                                    )}
+                                </div>
                                 <h3 className="text-xl font-bold text-blue-400 mb-2 break-words">{exercise.name}</h3>
                                 
                                 <button

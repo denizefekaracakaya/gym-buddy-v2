@@ -3,6 +3,7 @@
 // values are coerced to the expected shape and anything else is dropped.
 
 import type { AiCardData, NutritionInfo, ParsedWorkout, VitaminMineral, WaterEstimation } from '../types.ts';
+import { isEquipmentType, type EquipmentType } from './equipment.ts';
 
 export class AiParseError extends Error {}
 
@@ -68,6 +69,8 @@ export interface PlannedExercise {
     imagePromptEn: string;
     /** Muscle group the model assigned (multi-group plans). Checked against the selection by the app. */
     muscleGroup?: string;
+    /** Omitted when the model sent none or an unsupported value; the app then leaves the exercise out. */
+    equipmentType?: EquipmentType;
 }
 
 export function toPlannedExercises(raw: unknown): PlannedExercise[] {
@@ -85,6 +88,8 @@ export function toPlannedExercises(raw: unknown): PlannedExercise[] {
             };
             const group = str(ex.muscleGroup, 40);
             if (group) item.muscleGroup = group;
+            // Exact values only: guessing a category could let a wrong exercise through.
+            if (isEquipmentType(ex.equipmentType)) item.equipmentType = ex.equipmentType;
             return item;
         })
         .filter((ex) => {
