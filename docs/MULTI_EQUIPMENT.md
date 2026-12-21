@@ -1,6 +1,14 @@
 # Multi-equipment selection in the AI workout planner
 
-Status: implemented on `feat/multi-equipment-selection`. The Edge Function is **not deployed**.
+Status: merged to `main` (PR #22). The Edge Function is deployed as ai-proxy v11
+(2026-12-16) and the first app build with this feature is v0.1.0-beta.5.
+
+Live check on 2026-12-21 with a signed-in account against v11: 6 generated plans,
+36 exercises, every exercise carried a valid `equipmentType` that matched the
+selection, and none were removed by the app. Legacy requests (beta.4
+`muscleGroups` + `equipment`, beta.1–beta.3 `muscleGroup` + `equipment`)
+returned machine-only plans for `machine`. Unknown, duplicate and conflicting
+values returned 400. This is a small sample, not an accuracy measurement.
 
 ## Behaviour
 
