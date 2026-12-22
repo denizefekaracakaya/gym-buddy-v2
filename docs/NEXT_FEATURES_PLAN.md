@@ -34,7 +34,12 @@ See `docs/DATED_WORKOUTS.md`. The plan below is kept for reference; the notebook
 | Tests | v1/v2 round trip, no data loss for old rows, the session cap, local-date keys around midnight, and an offline save followed by a flush. The Today streak is then fed real dates (map sessions to `workoutDays`). |
 | Risk | Medium: this changes the persisted shape, and an older app version would overwrite `v2`. Mitigation: ship the v2-preserving save first (one release), then the button. |
 
-## 2. Weekly workout summary
+## 2. Weekly workout summary: implemented (`feat/training-week-and-preferences`)
+
+`lib/weeklySummary.ts`, `components/WeekProgress.tsx`. Warm-ups and sets without
+repetitions are not counted. The same branch adds a weekly schedule
+(`lib/weeklyPlan.ts`, `components/WeeklySchedule.tsx`), stored in
+`profile.weeklyPlan`: no migration, and older versions keep the key.
 
 | Aspect | Plan |
 |---|---|
@@ -43,7 +48,11 @@ See `docs/DATED_WORKOUTS.md`. The plan below is kept for reference; the notebook
 | API / permissions | None. |
 | Tests | Pure selectors: week boundaries (Monday start, tr-TR), empty weeks, bodyweight sets without kg. |
 
-## 3. Muscle heat map
+## 3. Muscle heat map: implemented (same branch)
+
+`lib/muscleMap.ts` (keyword rules instead of a JSON list), `components/MuscleMap.tsx`
+(own SVG). Unknown names fall back to a single-group category, otherwise they are
+listed as unmapped.
 
 | Aspect | Plan |
 |---|---|
@@ -63,7 +72,9 @@ See `docs/DATED_WORKOUTS.md`. The plan below is kept for reference; the notebook
 | Tests | Unit tests: nonce hashing and error mapping. Emulator with a Google account: first login creates the `user_data` row, and an existing e-mail account links or reports a clear error. |
 | Risk | Accounts with the same e-mail (password + Google): Supabase links them automatically only if the e-mail is verified. |
 
-## 5. Voice coach
+## 5. Voice coach: implemented (same branch), device test open
+
+`services/speech.ts`, `components/NutritionTips.tsx`.
 
 | Aspect | Plan |
 |---|---|

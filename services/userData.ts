@@ -3,6 +3,7 @@
 // changes made while offline ("dirty" flag).
 
 import type { LoggedExercise, UserProfile, WaterData, WorkoutSession } from '../types';
+import { isEmptyPlan, normalizeWeeklyPlan } from '../lib/weeklyPlan';
 import { mergeSessions, missingSessions, normalizeDeletedIds, normalizeSessions, withoutDeleted } from '../lib/sessions';
 
 export interface UserData {
@@ -77,7 +78,7 @@ export function normalizeLogs(raw: unknown): Record<string, LoggedExercise[]> {
 /** True when the data contains anything the user entered. */
 export function hasUserContent(data: UserData): boolean {
     const p = data.profile;
-    const profileFilled = [p.name, p.age, p.weight, p.height, p.neck, p.waist, p.hip].some((v) => !!v);
+    const profileFilled = [p.name, p.age, p.weight, p.height, p.neck, p.waist, p.hip].some((v) => !!v) || !isEmptyPlan(normalizeWeeklyPlan(p.weeklyPlan));
     const logsFilled = Object.values(data.logs).some((list) => Array.isArray(list) && list.length > 0);
     const waterFilled = Object.values(data.waterData.log).some((ml) => ml > 0);
     const sessionsFilled = (data.sessions ?? []).length > 0;

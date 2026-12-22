@@ -22,6 +22,8 @@ export interface UserProfile {
     neck?: string;
     waist?: string;
     hip?: string;
+    /** Weekly schedule (lib/weeklyPlan): ISO weekday '1'–'7' → muscle groups. */
+    weeklyPlan?: Partial<Record<'1' | '2' | '3' | '4' | '5' | '6' | '7', string[]>>;
 }
 
 export interface Exercise {

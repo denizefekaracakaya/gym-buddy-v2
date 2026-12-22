@@ -12,6 +12,8 @@ import WaterTracker from './components/WaterTracker';
 import Spinner from './components/shared/Spinner';
 import PasswordRecovery from './components/PasswordRecovery';
 import TodayPanel, { type TodayDataStatus, type TodayShortcut } from './components/TodayPanel';
+import WeeklySchedule from './components/WeeklySchedule';
+import WeekProgress from './components/WeekProgress';
 import Recipes from './components/Recipes';
 import RecipeDiscovery from './components/RecipeDiscovery';
 import {
@@ -35,6 +37,7 @@ import { emptyUserData, type LoadSource, type UserData } from './services/userDa
 import { loadUserData, saveUserData, flushPending } from './services/userSync';
 import { isNative, scheduleWaterReminders, cancelWaterReminders, hapticTap, askNotificationPermissionOnce } from './services/native';
 import { localDateKey } from './lib/date';
+import { normalizeWeeklyPlan, type WeeklyPlan } from './lib/weeklyPlan';
 import { finishSession, mergeSessions, missingSessions, withoutDeleted } from './lib/sessions';
 import type { FinishResult } from './components/WorkoutSessions';
 import { App as CapApp } from '@capacitor/app';
@@ -73,6 +76,8 @@ const App: React.FC = () => {
     /** Notebook tab to open after saving a plan (e.g. "Göğüs + Omuz + Triceps"). */
     const [notebookCategory, setNotebookCategory] = useState<string | null>(null);
     const [recipeId, setRecipeId] = useState<string | null>(null);
+    /** Muscle groups the weekly schedule asked the planner to select. */
+    const [plannerRequest, setPlannerRequest] = useState<{ groups: string[] } | null>(null);
 
     const [userProfile, setUserProfile] = useState<UserProfile>(() => emptyUserData().profile);
     const [logs, setLogs] = useState<Record<string, LoggedExercise[]>>({});
@@ -90,6 +95,7 @@ const App: React.FC = () => {
         setFocusAddExercise(false);
         setNotebookCategory(null);
         setRecipeId(null);
+        setPlannerRequest(null);
         window.scrollTo({ top: 0 });
     }, []);
 
@@ -431,6 +437,16 @@ const App: React.FC = () => {
     );
     const isLoggedIn = currentUser !== null;
 
+    const weeklyPlan = useMemo(() => normalizeWeeklyPlan(userProfile.weeklyPlan), [userProfile.weeklyPlan]);
+    const handleWeeklyPlan = useCallback((plan: WeeklyPlan) => setUserProfile((prev) => ({ ...prev, weeklyPlan: plan })), []);
+    const openNotebook = useCallback(
+        (category: string) => {
+            setActiveTab(NavigationTab.WORKOUT_LOG);
+            setNotebookCategory(category);
+        },
+        [setActiveTab],
+    );
+
     const renderContent = () => {
         if (authLoading) {
             return (
@@ -520,8 +536,21 @@ const App: React.FC = () => {
                             onShortcut={handleTodayShortcut}
                             onLogin={goLogin}
                         />
+                        {isLoggedIn && hasLoadedFromDb && (
+                            <>
+                                <WeeklySchedule
+                                    plan={weeklyPlan}
+                                    onChange={handleWeeklyPlan}
+                                    todayKey={todayKey}
+                                    notebookCategories={Object.keys(logs).filter((c) => logs[c].length > 0)}
+                                    onOpenNotebook={openNotebook}
+                                    onCreatePlan={(groups) => setPlannerRequest({ groups })}
+                                />
+                                <WeekProgress sessions={sessions} todayKey={todayKey} />
+                            </>
+                        )}
                         <RecipeDiscovery onOpenRecipe={openRecipe} onOpenAll={() => openRecipe(null)} />
-                        <WorkoutPlanner isLoggedIn={isLoggedIn} onSavePlan={handleSavePlanFromPlanner} onLoginRedirect={goLogin} />
+                        <WorkoutPlanner isLoggedIn={isLoggedIn} onSavePlan={handleSavePlanFromPlanner} onLoginRedirect={goLogin} request={plannerRequest} />
                     </>
                 );
         }
