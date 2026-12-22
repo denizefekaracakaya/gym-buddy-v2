@@ -13,8 +13,10 @@ vi.mock('../services/geminiService', () => ({
 vi.mock('../services/native', () => ({ openExternal: vi.fn() }));
 
 import { WorkoutPlanner } from '../components/WorkoutPlanner';
+import { groupLabel } from '../lib/muscleGroups';
 
-const chip = (name: string) => screen.getByRole('button', { name: new RegExp(`^(✓)?${name}$`) });
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const chip = (name: string) => screen.getByRole('button', { name: new RegExp(`^(✓)?${esc(groupLabel(name))}$`) });
 const pressed = (group = 'Kas grupları') =>
     within(screen.getByRole('group', { name: group }))
         .getAllByRole('button')
@@ -42,14 +44,14 @@ describe('WorkoutPlanner multi-muscle selection', () => {
         fireEvent.click(chip('Göğüs'));
         fireEvent.click(chip('Triceps'));
         fireEvent.click(chip('Omuz'));
-        expect(pressed()).toEqual(['Göğüs', 'Omuz', 'Triceps']);
-        expect(screen.getByTestId('selected-groups').textContent).toContain('Göğüs + Omuz + Triceps');
+        expect(pressed()).toEqual(['Göğüs', 'Omuz', 'Arka Kol (Triceps)']);
+        expect(screen.getByTestId('selected-groups').textContent).toContain('Göğüs + Omuz + Arka Kol (Triceps)');
 
         fireEvent.click(screen.getByRole('button', { name: 'Antrenman Planı Oluştur' }));
         await screen.findByText('Bench Press');
         expect(ai.generateWorkoutPlan).toHaveBeenCalledWith(['Göğüs', 'Omuz', 'Triceps'], [], '3 gün', '45 dakika');
         // Triceps got no exercise: the user is told, nothing is changed silently.
-        expect(screen.getByText(/egzersiz içermiyor: Triceps/)).toBeTruthy();
+        expect(screen.getByText(/egzersiz içermiyor: Arka Kol \(Triceps\)/)).toBeTruthy();
 
         // Changing chips after generating does not change what the shown plan is saved as.
         fireEvent.click(chip('Bacak'));

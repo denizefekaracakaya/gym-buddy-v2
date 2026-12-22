@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { LoggedExercise, WorkoutSession } from '../types';
+import { categoryLabel } from '../lib/muscleGroups';
 import { canFinishWorkout, newSessionId, parseCompletedAt, recentSessions } from '../lib/sessions';
 
 /**
@@ -152,7 +153,7 @@ export const RecentSessions: React.FC<{ sessions: WorkoutSession[]; limit?: numb
                                 <details>
                                     <summary className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 px-3 py-2">
                                         <span className="min-w-0">
-                                            <span className="block truncate text-sm font-semibold text-white">{s.category || 'Antrenman'}</span>
+                                            <span className="block truncate text-sm font-semibold text-white">{categoryLabel(s.category) || 'Antrenman'}</span>
                                             <span className="block text-xs text-slate-400">{dateFmt(s.completedAt)}</span>
                                         </span>
                                         <span className="shrink-0 text-xs text-slate-400 tabular-nums">

@@ -5,7 +5,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { generateWorkoutPlan, generateExerciseImage, getErrorMessage } from '../services/geminiService';
 import type { Exercise } from '../types';
 import { MUSCLE_GROUPS, CheckCircleIcon, PlayIcon, DumbbellIcon } from '../constants';
-import { ALL_BODY, GROUP_SEPARATOR, dropUnselectedGroups, planCategoryName, toggleMuscleGroup, uncoveredGroups, volumeWarning } from '../lib/muscleGroups';
+import { ALL_BODY, GROUP_SEPARATOR, categoryLabel, dropUnselectedGroups, groupLabel, normalizeMuscleGroups, planCategoryName, toggleMuscleGroup, uncoveredGroups, volumeWarning } from '../lib/muscleGroups';
 import {
     ALL_EQUIPMENT_LABEL,
     EMPTY_EQUIPMENT_MESSAGE,
@@ -71,9 +71,11 @@ interface WorkoutPlannerProps {
     isLoggedIn: boolean;
     onSavePlan: (exercises: Exercise[], muscleGroup: string) => void;
     onLoginRedirect: () => void;
+    /** Groups to select, sent by the weekly schedule; a new object is a new request. */
+    request?: { groups: string[] } | null;
 }
 
-export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSavePlan, onLoginRedirect }) => {
+export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSavePlan, onLoginRedirect, request }) => {
     // One workout day can target several muscle groups ("Göğüs + Omuz + Triceps").
     const [selectedMuscles, setSelectedMuscles] = useState<string[]>([MUSCLE_GROUPS[0]]);
     /** Groups the shown plan was generated for (the chips may change afterwards). */
@@ -93,6 +95,13 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
     const [images, setImages] = useState<Record<number, string | 'loading' | 'failed'>>({});
     const planId = useRef(0);
     const canUseAi = aiAvailable(isLoggedIn);
+    const top = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!request) return;
+        setSelectedMuscles(normalizeMuscleGroups(request.groups));
+        top.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }, [request]);
 
     // Illustrations are generated one by one after the plan is shown (the
     // original fired one image request per exercise in parallel before showing
@@ -174,7 +183,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
     const multiPlan = planGroups.length > 1;
     
     return (
-        <div className="animate-fade-in">
+        <div className="animate-fade-in scroll-mt-20" ref={top}>
             <Card className="mb-8">
                 <h2 className="text-2xl font-bold text-white mb-2">Antrenman Planlayıcı</h2>
                 <p className="text-slate-400 mb-6">Hedeflerinizi seçin ve yapay zekanın sizin için bir antrenman oluşturmasını izleyin.</p>
@@ -199,7 +208,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                                 }`}
                             >
                                 {selected && <span aria-hidden="true">✓</span>}
-                                <span className="min-w-0">{muscle}</span>
+                                <span className="min-w-0">{groupLabel(muscle)}</span>
                             </button>
                         );
                     })}
@@ -209,7 +218,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                         <p className="text-sm text-amber-300">Plan oluşturmak için en az bir kas grubu seçin.</p>
                     ) : (
                         <p className="text-sm text-slate-300 break-words" data-testid="selected-groups">
-                            Bu antrenman günü: <span className="font-semibold text-white">{selectedMuscles.join(GROUP_SEPARATOR)}</span>
+                            Bu antrenman günü: <span className="font-semibold text-white">{selectedMuscles.map(groupLabel).join(GROUP_SEPARATOR)}</span>
                         </p>
                     )}
                     {selectedMuscles.length > 1 && (
@@ -307,7 +316,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                      <div className="flex justify-between items-center mb-6 px-2 flex-wrap gap-4">
                         <div>
                              <h2 className="text-2xl font-bold text-white">Sizin İçin Oluşturulan Plan</h2>
-                             <p className="text-slate-300 text-sm mt-1 break-words">{planGroups.join(GROUP_SEPARATOR)}</p>
+                             <p className="text-slate-300 text-sm mt-1 break-words">{categoryLabel(planCategoryName(planGroups))}</p>
                              {planDetails && (
                                  <div data-testid="plan-details">
                                      <p className="text-slate-300 text-sm mt-1 break-words">Ekipman: {planDetails.equipment}</p>
@@ -331,7 +340,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                     </div>
                     {missing.length > 0 && (
                         <p className="mx-2 mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200" role="note">
-                            Plan şu bölgeler için egzersiz içermiyor: {missing.join(', ')}. Planı yeniden oluşturabilir veya eksik hareketi Not Defteri'nde ekleyebilirsiniz.
+                            Plan şu bölgeler için egzersiz içermiyor: {missing.map(groupLabel).join(', ')}. Planı yeniden oluşturabilir veya eksik hareketi Not Defteri'nde ekleyebilirsiniz.
                         </p>
                     )}
                     {dropped.muscle > 0 && (
@@ -361,7 +370,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({ isLoggedIn, onSa
                                 )}
                                 <div className="mb-2 flex flex-wrap gap-2">
                                     {multiPlan && exercise.muscleGroup && planGroups.includes(exercise.muscleGroup) && (
-                                        <span className="rounded-full bg-blue-500/15 px-2.5 py-0.5 text-xs font-semibold text-blue-200">{exercise.muscleGroup}</span>
+                                        <span className="rounded-full bg-blue-500/15 px-2.5 py-0.5 text-xs font-semibold text-blue-200">{groupLabel(exercise.muscleGroup)}</span>
                                     )}
                                     {exercise.equipmentType && (
                                         <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold text-indigo-200" data-testid="equipment-badge">
