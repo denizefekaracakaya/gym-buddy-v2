@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
 import { RECIPES } from '../lib/recipes/catalog';
 import { sortFeatured } from '../lib/recipes/search';
+import { applyPreferences } from '../lib/recipes/preferences';
 import { RecipeCard } from './Recipes';
+import { useRecipePreferences } from './recipes/RecipePreferences';
 
 // Home-screen entry point to the recipe catalogue: a few featured recipes and
 // a link to the full section. Static data, no network.
@@ -12,7 +14,9 @@ interface Props {
 }
 
 const RecipeDiscovery: React.FC<Props> = ({ onOpenRecipe, onOpenAll }) => {
-    const picks = useMemo(() => sortFeatured(RECIPES).slice(0, 4), []);
+    const { prefs, favourites, toggleFavourite } = useRecipePreferences();
+    const visible = useMemo(() => applyPreferences(RECIPES, prefs), [prefs]);
+    const picks = useMemo(() => sortFeatured(visible).slice(0, 4), [visible]);
     return (
         <section aria-labelledby="discover-recipes" className="max-w-3xl mx-auto mb-6 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3">
@@ -20,7 +24,7 @@ const RecipeDiscovery: React.FC<Props> = ({ onOpenRecipe, onOpenAll }) => {
                     <h2 id="discover-recipes" className="text-lg font-bold text-white">
                         Protein Tariflerini Keşfet
                     </h2>
-                    <p className="text-xs text-slate-400">{RECIPES.length} tarif · besin değerleri malzemelerden hesaplanır</p>
+                    <p className="text-xs text-slate-400">{visible.length} tarif · besin değerleri malzemelerden hesaplanır</p>
                 </div>
                 <button
                     type="button"
@@ -30,9 +34,17 @@ const RecipeDiscovery: React.FC<Props> = ({ onOpenRecipe, onOpenAll }) => {
                     Tümü
                 </button>
             </div>
+            {picks.length === 0 && <p className="mt-3 text-sm text-slate-300">Tercihlerinize uyan tarif yok. Tercihleri Tarifler bölümünden değiştirebilirsiniz.</p>}
             <div className="scroll-row mt-3 flex gap-3 overflow-x-auto pb-1 -mx-1 px-1 snap-x">
                 {picks.map((r) => (
-                    <RecipeCard key={r.id} recipe={r} onOpen={onOpenRecipe} className="w-40 sm:w-44 shrink-0 snap-start" />
+                    <RecipeCard
+                        key={r.id}
+                        recipe={r}
+                        onOpen={onOpenRecipe}
+                        favourite={favourites.includes(r.id)}
+                        onToggleFavourite={toggleFavourite}
+                        className="w-40 sm:w-44 shrink-0 snap-start"
+                    />
                 ))}
             </div>
         </section>
