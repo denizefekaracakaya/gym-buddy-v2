@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { MUSCLE_GROUPS } from '../constants';
 import type { LoggedExercise, SetLog, UserProfile, WorkoutSession } from '../types';
+import { categoryLabel } from '../lib/muscleGroups';
 import Card from './shared/Card';
 import { FinishWorkoutButton, RecentSessions, type FinishResult } from './WorkoutSessions';
 
@@ -283,7 +284,7 @@ const WorkoutLog: React.FC<WorkoutLogProps> = ({
 
             {/* Muscle Group Categorization */}
             <Card>
-                <div className="grid grid-cols-3 sm:grid-cols-9 gap-2">
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                     {categories.map((muscle) => (
                         <button
                             key={muscle}
@@ -294,7 +295,7 @@ const WorkoutLog: React.FC<WorkoutLogProps> = ({
                                     : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
                             }`}
                         >
-                            {muscle}
+                            {categoryLabel(muscle)}
                         </button>
                     ))}
                 </div>
@@ -304,7 +305,7 @@ const WorkoutLog: React.FC<WorkoutLogProps> = ({
             <Card>
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pb-4 border-b border-slate-700/50">
                     <div>
-                        <h3 className="text-xl font-bold text-blue-400 capitalize">{selectedCategory} Antrenmanı</h3>
+                        <h3 className="text-xl font-bold text-blue-400 capitalize">{categoryLabel(selectedCategory)} Antrenmanı</h3>
                         <p className="text-xs text-slate-500 mt-1">Bu kas grubu için antrenman kayıtlarınızı girin.</p>
                     </div>
                     
@@ -363,7 +364,7 @@ const WorkoutLog: React.FC<WorkoutLogProps> = ({
                                     }}
                                     className="bg-slate-700/50 hover:bg-blue-600/20 text-slate-300 hover:text-blue-400 px-2 py-1 rounded border border-slate-600/30 hover:border-blue-500/30 transition-all font-medium flex items-center gap-1.5"
                                 >
-                                    <span>{category}</span>
+                                    <span>{categoryLabel(category)}</span>
                                     <span className="bg-slate-800 text-[10px] px-1 py-0.2 rounded font-bold text-slate-400">{count}</span>
                                 </button>
                             ))}

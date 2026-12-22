@@ -7,6 +7,8 @@ import { FILTERS, searchRecipes, sortByProtein, sortFeatured, type RecipeFilter 
 import { TAG_LABELS, recipeTags } from '../lib/recipes/tags';
 import type { Recipe } from '../lib/recipes/types';
 import RecipeArt from './recipes/RecipeArt';
+import { FavouriteButton, PreferencesPanel, useRecipePreferences } from './recipes/RecipePreferences';
+import { applyPreferences, hasPreferences, preferenceConflicts } from '../lib/recipes/preferences';
 
 // Read-only recipe catalogue (MVP). Everything is bundled and computed on the
 // device: no network, no AI, no personal data.
@@ -33,13 +35,22 @@ const StatusBadge: React.FC<{ status: keyof typeof STATUS_LABEL; compact?: boole
     </span>
 );
 
-export const RecipeCard: React.FC<{ recipe: Recipe; onOpen: (id: string) => void; className?: string }> = ({ recipe, onOpen, className = '' }) => {
+interface CardProps {
+    recipe: Recipe;
+    onOpen: (id: string) => void;
+    favourite: boolean;
+    onToggleFavourite: (id: string) => void;
+    className?: string;
+}
+
+export const RecipeCard: React.FC<CardProps> = ({ recipe, onOpen, favourite, onToggleFavourite, className = '' }) => {
     const n = nutritionOf(recipe);
     return (
+        <div className={`relative flex ${className}`}>
         <button
             type="button"
             onClick={() => onOpen(recipe.id)}
-            className={`group text-left rounded-xl overflow-hidden bg-slate-900 border border-slate-800 hover:border-slate-600 active:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 flex flex-col ${className}`}
+            className={`group text-left rounded-xl overflow-hidden bg-slate-900 border border-slate-800 hover:border-slate-600 active:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 flex flex-col w-full min-w-0`}
             data-testid="recipe-card"
         >
             <RecipeArt id={recipe.id} category={recipe.category} className="w-full h-24 sm:h-28 block" />
@@ -57,6 +68,8 @@ export const RecipeCard: React.FC<{ recipe: Recipe; onOpen: (id: string) => void
                 </div>
             </div>
         </button>
+            <FavouriteButton name={recipe.name} active={favourite} onToggle={() => onToggleFavourite(recipe.id)} className="absolute top-1 right-1" />
+        </div>
     );
 };
 
@@ -81,20 +94,55 @@ const FilterChips: React.FC<{ value: RecipeFilter | null; onChange: (f: RecipeFi
     </div>
 );
 
-const RecipeHome: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) => {
+type Preferences = ReturnType<typeof useRecipePreferences>;
+
+const RecipeHome: React.FC<{ onOpen: (id: string) => void; store: Preferences }> = ({ onOpen, store }) => {
+    const { prefs, favourites, toggleFavourite } = store;
+    const [editing, setEditing] = useState(false);
+    // Everything below lists only recipes that fit the preferences.
+    const visible = useMemo(() => applyPreferences(RECIPES, prefs), [prefs]);
+    const liked = useMemo(() => visible.filter((r) => favourites.includes(r.id)), [visible, favourites]);
+    const hiddenLiked = RECIPES.filter((r) => favourites.includes(r.id)).length - liked.length;
+    const card = (r: Recipe, className?: string) => (
+        <RecipeCard key={r.id} recipe={r} onOpen={onOpen} favourite={favourites.includes(r.id)} onToggleFavourite={toggleFavourite} className={className} />
+    );
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<RecipeFilter | null>(null);
     const searching = query.trim() !== '' || filter !== null;
-    const results = useMemo(() => (searching ? searchRecipes(RECIPES, query, filter) : []), [searching, query, filter]);
-    const topProtein = useMemo(() => sortByProtein(RECIPES).slice(0, 8), []);
-    const featured = useMemo(() => sortFeatured(RECIPES), []);
+    const results = useMemo(() => (searching ? searchRecipes(visible, query, filter) : []), [visible, searching, query, filter]);
+    const topProtein = useMemo(() => sortByProtein(visible).slice(0, 8), [visible]);
+    const featured = useMemo(() => sortFeatured(visible), [visible]);
 
     return (
         <div className="max-w-5xl mx-auto pb-6">
-            <header className="mb-4">
-                <h2 className="text-2xl font-bold text-white">Tarifler</h2>
-                <p className="text-slate-400 text-sm mt-1">Protein odaklı, dengeli ve pratik tarifleri keşfet.</p>
+            <header className="mb-4 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h2 className="text-2xl font-bold text-white">Tarifler</h2>
+                    <p className="text-slate-400 text-sm mt-1">Protein odaklı, dengeli ve pratik tarifleri keşfet.</p>
+                </div>
+                <button
+                    type="button"
+                    aria-expanded={editing}
+                    onClick={() => setEditing((e) => !e)}
+                    className={`shrink-0 min-h-[44px] px-3 rounded-lg text-sm font-semibold ${
+                        hasPreferences(prefs) ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                >
+                    Tercihler{hasPreferences(prefs) ? ' ✓' : ''}
+                </button>
             </header>
+            {editing && <PreferencesPanel prefs={prefs} onSave={store.save} onClear={store.clear} onClose={() => setEditing(false)} />}
+            {store.storageError && (
+                <p role="alert" className="mb-3 text-sm text-amber-300">
+                    {store.storageError}
+                </p>
+            )}
+            {hasPreferences(prefs) && !editing && (
+                <p className="mb-3 text-sm text-slate-300" data-testid="preference-note">
+                    Tercihlerinize uyan {visible.length} tarif gösteriliyor; {RECIPES.length - visible.length} tarif gizli
+                    {hiddenLiked > 0 ? ` (${hiddenLiked} favoriniz dahil)` : ''}.
+                </p>
+            )}
             <div className="space-y-2">
                 <label className="block">
                     <span className="sr-only">Tarif ara</span>
@@ -131,22 +179,32 @@ const RecipeHome: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) => {
                         </div>
                     ) : (
                         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                            {results.map((r) => (
-                                <RecipeCard key={r.id} recipe={r} onOpen={onOpen} />
-                            ))}
+                            {results.map((r) => card(r))}
                         </div>
                     )}
                 </section>
+            ) : visible.length === 0 ? (
+                <p className="mt-4 rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-slate-300">
+                    Tercihlerinize uyan tarif yok. "Tercihler"den seçimlerinizi değiştirebilirsiniz.
+                </p>
             ) : (
                 <>
+                    {liked.length > 0 && (
+                        <section className="mt-4" aria-labelledby="favourites">
+                            <h3 id="favourites" className="text-lg font-semibold text-white mb-2">
+                                Favorilerim
+                            </h3>
+                            <div className="scroll-row flex gap-3 overflow-x-auto pb-2 -mx-3 px-3 sm:mx-0 sm:px-0 snap-x">
+                                {liked.map((r) => card(r, 'w-40 sm:w-48 shrink-0 snap-start'))}
+                            </div>
+                        </section>
+                    )}
                     <section className="mt-4" aria-labelledby="top-protein">
                         <h3 id="top-protein" className="text-lg font-semibold text-white mb-2">
                             En çok protein
                         </h3>
                         <div className="scroll-row flex gap-3 overflow-x-auto pb-2 -mx-3 px-3 sm:mx-0 sm:px-0 snap-x">
-                            {topProtein.map((r) => (
-                                <RecipeCard key={r.id} recipe={r} onOpen={onOpen} className="w-40 sm:w-48 shrink-0 snap-start" />
-                            ))}
+                            {topProtein.map((r) => card(r, 'w-40 sm:w-48 shrink-0 snap-start'))}
                         </div>
                     </section>
                     <section className="mt-5" aria-labelledby="featured">
@@ -154,9 +212,7 @@ const RecipeHome: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) => {
                             Öne çıkan tarifler
                         </h3>
                         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                            {featured.map((r) => (
-                                <RecipeCard key={r.id} recipe={r} onOpen={onOpen} />
-                            ))}
+                            {featured.map((r) => card(r))}
                         </div>
                     </section>
                 </>
@@ -177,7 +233,8 @@ const Macro: React.FC<{ label: string; value: string; strong?: boolean }> = ({ l
     </div>
 );
 
-export const RecipeDetail: React.FC<{ recipe: Recipe; onBack: () => void }> = ({ recipe, onBack }) => {
+export const RecipeDetail: React.FC<{ recipe: Recipe; onBack: () => void; store: Preferences }> = ({ recipe, onBack, store }) => {
+    const conflicts = preferenceConflicts(recipe, store.prefs);
     const [servings, setServings] = useState(recipe.servings);
     const scaled = useMemo(() => scaleRecipe(recipe, servings), [recipe, servings]);
     const n = nutritionOf(recipe);
@@ -188,13 +245,29 @@ export const RecipeDetail: React.FC<{ recipe: Recipe; onBack: () => void }> = ({
 
     return (
         <article className="max-w-3xl mx-auto pb-8" aria-labelledby="recipe-title">
-            <button
-                type="button"
-                onClick={onBack}
-                className="mb-3 min-h-[44px] inline-flex items-center gap-1 px-2 -ml-2 rounded-lg text-blue-300 hover:bg-slate-800 text-sm font-medium"
-            >
-                ‹ Tarifler
-            </button>
+            <div className="mb-3 flex items-center justify-between">
+                <button
+                    type="button"
+                    onClick={onBack}
+                    className="min-h-[44px] inline-flex items-center gap-1 px-2 -ml-2 rounded-lg text-blue-300 hover:bg-slate-800 text-sm font-medium"
+                >
+                    ‹ Tarifler
+                </button>
+                <FavouriteButton name={recipe.name} active={store.favourites.includes(recipe.id)} onToggle={() => store.toggleFavourite(recipe.id)} />
+            </div>
+            {store.storageError && (
+                <p role="alert" className="mb-3 text-sm text-amber-300">
+                    {store.storageError}
+                </p>
+            )}
+            {conflicts && (
+                <div role="alert" className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100" data-testid="preference-conflict">
+                    <p className="font-semibold">Bu tarif tercihlerinize uymuyor.</p>
+                    {conflicts.allergens.length > 0 && <p>Kaçındığınız alerjen içerir veya markaya göre içerebilir: {conflicts.allergens.map(allergenLabel).join(', ')}.</p>}
+                    {conflicts.diet && <p>Seçtiğiniz beslenme biçimine uygun değil.</p>}
+                    {conflicts.dislikes.length > 0 && <p>Sevmediğiniz malzeme: {conflicts.dislikes.map((id) => FOODS_BY_ID.get(id)?.nameTr).join(', ')}.</p>}
+                </div>
+            )}
             <div className="rounded-2xl overflow-hidden border border-slate-800">
                 <RecipeArt id={recipe.id} category={recipe.category} className="w-full h-40 sm:h-56 block" />
             </div>
@@ -356,9 +429,10 @@ interface RecipesProps {
 }
 
 const Recipes: React.FC<RecipesProps> = ({ selectedId, onSelect }) => {
+    const store = useRecipePreferences();
     const selected = selectedId ? RECIPES.find((r) => r.id === selectedId) : undefined;
-    if (selected) return <RecipeDetail key={selected.id} recipe={selected} onBack={() => onSelect(null)} />;
-    return <RecipeHome onOpen={(id) => onSelect(id)} />;
+    if (selected) return <RecipeDetail key={selected.id} recipe={selected} onBack={() => onSelect(null)} store={store} />;
+    return <RecipeHome onOpen={(id) => onSelect(id)} store={store} />;
 };
 
 export default Recipes;

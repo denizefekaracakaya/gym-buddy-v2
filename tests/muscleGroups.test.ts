@@ -7,6 +7,8 @@ import {
     muscleGroupsOfCategory,
     normalizeMuscleGroups,
     planCategoryName,
+    categoryLabel,
+    groupLabel,
     toggleMuscleGroup,
     uncoveredGroups,
     volumeWarning,
@@ -18,8 +20,18 @@ import type { Exercise, LoggedExercise } from '../types';
 
 describe('muscle group taxonomy', () => {
     it('keeps the existing names and order (stored values must not change)', () => {
-        expect(MUSCLE_GROUPS).toEqual(['Tüm Vücut', 'Göğüs', 'Sırt', 'Bacak', 'Omuz', 'Biceps', 'Triceps', 'Karın', 'Kardiyo']);
+        expect(MUSCLE_GROUPS).toEqual(['Tüm Vücut', 'Göğüs', 'Sırt', 'Bacak', 'Omuz', 'Biceps', 'Triceps', 'Bilek', 'Karın', 'Kardiyo']);
         expect(FROM_CONSTANTS).toBe(MUSCLE_GROUPS);
+    });
+});
+
+describe('labels', () => {
+    it('shows Turkish gym names without changing stored values; custom tabs stay as typed', () => {
+        expect(groupLabel('Biceps')).toBe('Ön Kol (Biceps)');
+        expect(categoryLabel('Göğüs + Triceps')).toBe('Göğüs + Arka Kol (Triceps)');
+        expect(categoryLabel('Bilek')).toBe('Bilek');
+        expect(categoryLabel('Pazartesi programı')).toBe('Pazartesi programı');
+        expect(categoryLabel('')).toBe('');
     });
 });
 

@@ -17,6 +17,8 @@
     "proxy:deploy": "npx supabase@2 functions deploy ai-proxy --no-verify-jwt --use-api --project-ref ksxjmzesbwaijiocwbwx"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^8.0.0",
+    "@capacitor-community/text-to-speech": "^8.0.2",
     "@capacitor/android": "^8.6.0",
     "@capacitor/app": "^8.1.2",
     "@capacitor/browser": "^8.0.5",

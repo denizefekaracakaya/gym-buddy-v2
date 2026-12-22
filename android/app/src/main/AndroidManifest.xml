@@ -48,6 +48,9 @@
     <!-- Meal / water photos: asked at runtime the first time the user takes a photo. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Voice input in the AI chat: RECORD_AUDIO comes from the speech-recognition plugin and is
+         asked when the user taps the microphone. Phones without one can still install the app. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Water reminders do not need to fire at the exact minute; inexact alarms need no special permission. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
 </manifest>

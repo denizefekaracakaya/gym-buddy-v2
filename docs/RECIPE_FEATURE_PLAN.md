@@ -2,7 +2,8 @@
 
 Status (2026-12-02, branch `feat/recipe-discovery`): **phases 1 and 2 are
 implemented as the Recipes MVP** (read-only catalogue, screens, navigation).
-Phases 3–6 are still plan only and need owner approval. Supersedes the first
+Phase 3 (2026-12-22, `feat/training-week-and-preferences`): preferences and
+favourites on the device. Phases 4–6 are still plan only and need owner approval. Supersedes the first
 version of this plan, written against `main` `89e842c`.
 
 **Decision log**
@@ -275,7 +276,7 @@ changed.
 | 0 | This document | done | none | — |
 | 1 | Data foundation: 40 recipes, food table, USDA snapshot, nutrition engine, allergen engine, search/sort, validation, tests, docs | **done** (PR from `feat/recipe-discovery`) | none | — |
 | 2 | Recipes tab (phone + desktop), home discovery card, list, search, filters, detail, servings | **done** (same PR) | app release (beta.5 candidate) | merge + release |
-| 3 | Preferences (diet, allergens, dislikes, meals/day) and favourites, **on the device only** | plan | app release | yes |
+| 3 | Preferences (diet, allergens, dislikes) and favourites, **on the device only**. Meals/day moves to phase 4: nothing uses it yet | **done** (PR from `feat/training-week-and-preferences`) | app release | merge + release |
 | 4 | Personal suggestions from current weight, target weight, activity, protein target, the user's own diet list | plan | app release | yes |
 | 5 | Daily meal plan, substitutions, optional AI text help (`recipeTweak`) | plan | Edge Function deploy | **yes** |
 | 6 | Catalogue in Supabase tables, opt-in cloud sync of preferences | plan | migration + RLS | **yes** |

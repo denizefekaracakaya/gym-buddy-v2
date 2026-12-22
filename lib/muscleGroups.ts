@@ -10,7 +10,11 @@
 export const ALL_BODY = 'Tüm Vücut';
 
 /** The app's muscle groups, in display order. Values are stored as-is; do not rename. */
-export const MUSCLE_GROUPS = [ALL_BODY, 'Göğüs', 'Sırt', 'Bacak', 'Omuz', 'Biceps', 'Triceps', 'Karın', 'Kardiyo'];
+export const MUSCLE_GROUPS = [ALL_BODY, 'Göğüs', 'Sırt', 'Bacak', 'Omuz', 'Biceps', 'Triceps', 'Bilek', 'Karın', 'Kardiyo'];
+
+/** Turkish gym names shown to the user. The stored values above stay the same. */
+const GROUP_LABELS: Record<string, string> = { Biceps: 'Ön Kol (Biceps)', Triceps: 'Arka Kol (Triceps)' };
+export const groupLabel = (group: string): string => GROUP_LABELS[group] ?? group;
 
 export const GROUP_SEPARATOR = ' + ';
 
@@ -46,6 +50,9 @@ export function muscleGroupsOfCategory(category: string): string[] {
     const groups = normalizeMuscleGroups(parts);
     return groups.length === parts.length ? groups : [category];
 }
+
+/** A stored category as shown to the user ("Göğüs + Triceps" → "Göğüs + Arka Kol (Triceps)"). */
+export const categoryLabel = (category: string): string => muscleGroupsOfCategory(category).map(groupLabel).join(GROUP_SEPARATOR);
 
 /** Selected groups that no planned exercise is tagged with ("Tüm Vücut" needs no tag). */
 export function uncoveredGroups(groups: readonly string[], exercises: readonly { muscleGroup?: string }[]): string[] {

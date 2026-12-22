@@ -5,6 +5,8 @@ import Card from './shared/Card';
 import AiNotice, { aiAvailable } from './shared/AiNotice';
 import { parseChatCard } from '../lib/aiParse';
 import { renderSafeMarkdown } from '../lib/markdown';
+import { openAppSettings } from '../services/native';
+import { SpeechError, listenOnce, speak, speechInputAvailable, stopListening, stopSpeaking } from '../services/speech';
 
 interface AiBuddyChatProps {
     onSaveWorkout: (text: string) => Promise<void>;
@@ -12,6 +14,15 @@ interface AiBuddyChatProps {
     isLoggedIn: boolean;
     onLoginRedirect: () => void;
 }
+
+const VOICE_KEY = 'gym_buddy_voice_chat';
+const readVoiceMode = (): boolean => {
+    try {
+        return localStorage.getItem(VOICE_KEY) === '1';
+    } catch {
+        return false;
+    }
+};
 
 const RenderAiCard: React.FC<{ data: AiCardData }> = ({ data }) => {
     if (data.type === 'nutrition') {
@@ -104,6 +115,42 @@ const AiBuddyChat: React.FC<AiBuddyChatProps> = ({ onSaveWorkout, userProfile, i
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const canUseAi = aiAvailable(isLoggedIn);
 
+    // Voice: the microphone fills the message box; with "Sesli sohbet" on, what
+    // was said is sent straight away and replies are read aloud.
+    const [canListen, setCanListen] = useState(false);
+    const [listening, setListening] = useState(false);
+    const [voiceMode, setVoiceMode] = useState(readVoiceMode);
+    const [voiceError, setVoiceError] = useState<SpeechError | null>(null);
+    const mounted = useRef(true);
+    const voiceRef = useRef(voiceMode);
+    voiceRef.current = voiceMode;
+
+    useEffect(() => {
+        mounted.current = true;
+        speechInputAvailable().then((ok) => mounted.current && setCanListen(ok));
+        const quiet = () => {
+            if (document.visibilityState === 'hidden') stopSpeaking();
+        };
+        document.addEventListener('visibilitychange', quiet);
+        return () => {
+            mounted.current = false;
+            document.removeEventListener('visibilitychange', quiet);
+            stopSpeaking();
+            stopListening();
+        };
+    }, []);
+
+    const toggleVoiceMode = () => {
+        const next = !voiceMode;
+        setVoiceMode(next);
+        if (!next) stopSpeaking();
+        try {
+            localStorage.setItem(VOICE_KEY, next ? '1' : '0');
+        } catch {
+            // The choice then lasts until the app is closed.
+        }
+    };
+
     // Reset the conversation when the user changes (login/logout).
     useEffect(() => {
         setMessages([greeting]);
@@ -114,11 +161,12 @@ const AiBuddyChat: React.FC<AiBuddyChatProps> = ({ onSaveWorkout, userProfile, i
     }, [messages, isLoading]);
 
     const handleSendMessage = useCallback(
-        async (e?: React.FormEvent) => {
+        async (e?: React.FormEvent, spoken?: string) => {
             e?.preventDefault();
-            const text = userInput.trim();
+            const text = (spoken ?? userInput).trim();
             if (!text || isLoading || !canUseAi) return;
 
+            stopSpeaking();
             const lowerCaseText = text.toLocaleLowerCase('tr-TR');
             const withUser: ChatMessage[] = [...messages, { role: 'user', text }];
             setMessages(withUser);
@@ -139,6 +187,7 @@ const AiBuddyChat: React.FC<AiBuddyChatProps> = ({ onSaveWorkout, userProfile, i
             try {
                 const reply = await sendChatMessage(withUser, userName);
                 setMessages((prev) => [...prev, { role: 'model', text: reply || 'Yanıt alınamadı.' }]);
+                if (reply && voiceRef.current && mounted.current && document.visibilityState !== 'hidden') speak(reply);
             } catch (error) {
                 setMessages((prev) => [...prev, { role: 'model', text: getErrorMessage(error) }]);
             } finally {
@@ -147,6 +196,25 @@ const AiBuddyChat: React.FC<AiBuddyChatProps> = ({ onSaveWorkout, userProfile, i
         },
         [userInput, isLoading, canUseAi, messages, userName],
     );
+
+    const handleMicrophone = async () => {
+        if (listening) {
+            stopListening();
+            return;
+        }
+        setVoiceError(null);
+        setListening(true);
+        try {
+            const heard = await listenOnce();
+            if (!mounted.current) return;
+            if (voiceRef.current) handleSendMessage(undefined, heard);
+            else setUserInput((prev) => `${prev.trim()} ${heard}`.trim().slice(0, 4000));
+        } catch (err) {
+            if (mounted.current) setVoiceError(err instanceof SpeechError ? err : new SpeechError('unavailable'));
+        } finally {
+            if (mounted.current) setListening(false);
+        }
+    };
 
     const handleSaveClick = async (text: string, index: number) => {
         setSavingStates((prev) => ({ ...prev, [index]: 'saving' }));
@@ -163,7 +231,19 @@ const AiBuddyChat: React.FC<AiBuddyChatProps> = ({ onSaveWorkout, userProfile, i
     return (
         <div className="animate-fade-in max-w-4xl mx-auto flex flex-col chat-container">
             <Card className="flex-grow flex flex-col overflow-hidden !p-4 sm:!p-6">
-                <h2 className="text-2xl font-bold text-white mb-4 border-b border-slate-700 pb-3">AI Buddy</h2>
+                <div className="mb-4 flex items-center justify-between gap-3 border-b border-slate-700 pb-3">
+                    <h2 className="text-2xl font-bold text-white">AI Buddy</h2>
+                    {canListen && canUseAi && (
+                        <button
+                            type="button"
+                            aria-pressed={voiceMode}
+                            onClick={toggleVoiceMode}
+                            className={`min-h-[40px] rounded-full px-3 text-xs font-semibold ${voiceMode ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300'}`}
+                        >
+                            Sesli sohbet: {voiceMode ? 'Açık' : 'Kapalı'}
+                        </button>
+                    )}
+                </div>
                 <div className="flex-grow overflow-y-auto pr-2 -mr-2 space-y-4 overscroll-contain" aria-live="polite">
                     {messages.map((msg, index) => {
                         const { cleanText, cardData } =
@@ -222,20 +302,50 @@ const AiBuddyChat: React.FC<AiBuddyChatProps> = ({ onSaveWorkout, userProfile, i
                 </div>
                 <AiNotice isLoggedIn={isLoggedIn} onLoginRedirect={onLoginRedirect} className="mt-3" />
                 <form onSubmit={handleSendMessage} className="mt-4 border-t border-slate-700 pt-4">
-                    <div className="flex items-center gap-3">
+                    {listening && (
+                        <p className="mb-2 text-sm text-blue-300" role="status">
+                            Dinliyorum… {voiceMode ? 'Konuşmanız bitince gönderilir.' : 'Söyledikleriniz mesaj kutusuna yazılır.'}
+                        </p>
+                    )}
+                    {voiceError && (
+                        <div className="mb-2 flex items-center justify-between gap-3 text-sm text-amber-300" role="alert">
+                            <span>{voiceError.message}</span>
+                            {voiceError.kind === 'blocked' && (
+                                <button type="button" onClick={() => openAppSettings()} className="shrink-0 min-h-[40px] rounded-lg bg-slate-700 px-3 text-xs font-semibold text-white">
+                                    Ayarlara Git
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    <div className="flex items-center gap-2 sm:gap-3">
                         <input
                             type="text"
                             value={userInput}
                             onChange={(e) => setUserInput(e.target.value)}
                             placeholder="AI Buddy'e bir mesaj yazın..."
-                            disabled={isLoading || !canUseAi}
+                            disabled={isLoading || listening || !canUseAi}
                             maxLength={4000}
                             enterKeyHint="send"
                             className="flex-grow min-w-0 bg-slate-800 border border-slate-700 rounded-lg p-3 text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition disabled:opacity-50"
                         />
+                        {canListen && (
+                            <button
+                                type="button"
+                                onClick={handleMicrophone}
+                                disabled={isLoading || !canUseAi}
+                                aria-pressed={listening}
+                                aria-label={listening ? 'Dinlemeyi bitir' : 'Konuşarak yaz'}
+                                className={`shrink-0 p-3 min-h-[48px] min-w-[48px] rounded-lg text-white disabled:opacity-50 ${listening ? 'bg-red-600 animate-pulse' : 'bg-slate-700 hover:bg-slate-600'}`}
+                            >
+                                <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                                    <path d="M5 11a7 7 0 0014 0M12 18v3" />
+                                </svg>
+                            </button>
+                        )}
                         <button
                             type="submit"
-                            disabled={isLoading || !userInput.trim() || !canUseAi}
+                            disabled={isLoading || listening || !userInput.trim() || !canUseAi}
                             aria-label="Gönder"
                             className="bg-blue-600 text-white font-bold p-3 min-h-[48px] min-w-[48px] rounded-lg hover:bg-blue-500 disabled:bg-blue-400/50 disabled:cursor-not-allowed transition-colors duration-300"
                         >

@@ -141,6 +141,11 @@ const planGroups = (input: Record<string, unknown>): string[] => {
     return normalizeMuscleGroups(raw);
 };
 
+/** Tells the model what a group name means where Turkish gym usage is ambiguous. */
+const GROUP_DETAIL: Record<string, string> = {
+    Bilek: 'bilek ve ön kolun dirsekle bilek arasındaki kasları (forearm); örn. wrist curl, reverse curl, farmer\'s walk. Pazu (biceps) değildir',
+};
+
 const workoutPlan: TaskDef = {
     build(input) {
         const groups = planGroups(input);
@@ -150,6 +155,7 @@ const workoutPlan: TaskDef = {
         const duration = reqStr(input, 'duration', 20);
         const multi = groups.length > 1;
         const target = multi ? groups.map((g) => `"${g}"`).join(', ') : `"${groups[0]}"`;
+        const details = groups.filter((g) => GROUP_DETAIL[g]).map((g) => `\n  - "${g}": ${GROUP_DETAIL[g]}.`).join('');
         const multiRules = multi
             ? `
 3. Bu TEK bir antrenman günüdür ve şu kas gruplarının HEPSİNİ birlikte çalıştırır: ${target}. Her gruba en az bir egzersiz ver; listede olmayan bir kas grubu için egzersiz ekleme.
@@ -163,7 +169,7 @@ const workoutPlan: TaskDef = {
 Bana aşağıdaki kriterlere uygun, yaratıcı ve etkili bir antrenman programı oluştur:
 
 Kriterler:
-- Hedef Kas ${multi ? 'Grupları (aynı gün)' : 'Grubu'}: ${target}
+- Hedef Kas ${multi ? 'Grupları (aynı gün)' : 'Grubu'}: ${target}${details}
 - Ekipman Tercihi: ${equipmentPrompt(equipment)}
 - Antrenman Sıklığı: Haftada ${frequency}
 - Antrenman Süresi: Ortalama ${duration}
@@ -317,7 +323,7 @@ Metin: """${text.replace(/"""/g, '"')}"""
 
 Çıktı Formatı (JSON):
 {
-    "category": "Antrenman Kategorisi (şunlardan biri: Tüm Vücut, Göğüs, Sırt, Bacak, Omuz, Biceps, Triceps, Karın, Kardiyo)",
+    "category": "Antrenman Kategorisi (şunlardan biri: ${MUSCLE_GROUPS.join(', ')}; ön kol/pazu = Biceps, arka kol = Triceps)",
     "exercises": [ { "name": "Egzersiz Adı", "sets": [ { "weight": "20", "reps": "12" } ] } ]
 }
 Eğer metinde set/tekrar bilgisi yoksa sets boş dizi olsun. Eğer antrenman yoksa null döndür.`;
