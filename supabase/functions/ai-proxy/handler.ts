@@ -26,6 +26,8 @@ export interface Deps {
     limiter: RateLimiter;
     now: () => number;
     log: (entry: Record<string, unknown>) => void;
+    /** Pause before the retry round (tests pass an instant one). */
+    sleep?: (ms: number) => Promise<void>;
 }
 
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -54,6 +56,15 @@ const GEMINI_TIMEOUT_MS = 40_000;
 export const FALLBACK_AFTER_MS = 12_000;
 /** Per-attempt timeout: short while another model is left, full for the last one. */
 export const attemptTimeoutMs = (index: number, count: number) => (index < count - 1 ? FALLBACK_AFTER_MS : GEMINI_TIMEOUT_MS);
+
+// Google answers 503 UNAVAILABLE while a model is overloaded. On 2026-12-21/22
+// both text models did so within seconds for 6 of 13 plan requests, and an
+// immediate manual retry often worked. So text requests get one more round over
+// the models that answered 5xx, after a short pause with jitter (Google's own
+// advice), as long as the whole request stays well under the app's 90 s limit.
+const OVERLOADED = new Set([500, 502, 503]);
+export const RETRY_PAUSE_MS = 1_500;
+export const RETRY_BUDGET_MS = 75_000;
 
 const DEFAULT_ORIGINS = ['https://localhost', 'capacitor://localhost', 'http://localhost', 'http://localhost:3000'];
 
@@ -88,7 +99,19 @@ async function callGemini(deps: Deps, env: Env, g: GeminiRequest) {
         ...defaults.filter((m) => m.name !== configured),
     ];
     let last: { upstreamStatus: number; reason: string; model: string } | null = null;
-    for (const [index, choice] of candidates.entries()) {
+    // After the last model of the first round: one more round, once.
+    const queueRetry = async (n: number) => {
+        if (n !== candidates.length - 1 || overloaded.length === 0) return;
+        attempts.push(...overloaded.map((choice) => ({ choice, timeoutMs: FALLBACK_AFTER_MS, retry: true })));
+        const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+        await sleep(RETRY_PAUSE_MS + Math.random() * 1_000);
+    };
+    const started = deps.now();
+    const overloaded: ModelChoice[] = [];
+    const attempts = candidates.map((choice, index) => ({ choice, timeoutMs: attemptTimeoutMs(index, candidates.length), retry: false }));
+    for (let n = 0; n < attempts.length; n++) {
+        const { choice, timeoutMs, retry } = attempts[n];
+        if (retry && deps.now() - started + timeoutMs > RETRY_BUDGET_MS) break;
         const model = choice.name;
         const generationConfig: Record<string, unknown> = { ...(g.generationConfig ?? {}) };
         if (choice.thinkingLevel) generationConfig.thinkingConfig = { thinkingLevel: choice.thinkingLevel };
@@ -103,7 +126,7 @@ async function callGemini(deps: Deps, env: Env, g: GeminiRequest) {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
                     body: JSON.stringify(body),
-                    signal: AbortSignal.timeout(attemptTimeoutMs(index, candidates.length)),
+                    signal: AbortSignal.timeout(timeoutMs),
                 },
             );
         } catch (e) {
@@ -111,6 +134,7 @@ async function callGemini(deps: Deps, env: Env, g: GeminiRequest) {
             if (name !== 'TimeoutError' && name !== 'AbortError') throw e;
             last = { upstreamStatus: 504, reason: 'TIMEOUT', model };
             deps.log({ status: 'model_fallback', model, reason: 'TIMEOUT' });
+            await queueRetry(n);
             continue;
         }
         if (!res.ok) {
@@ -126,6 +150,8 @@ async function callGemini(deps: Deps, env: Env, g: GeminiRequest) {
             last = { upstreamStatus: res.status as number, reason, model };
             if (RETRYABLE.has(res.status)) {
                 deps.log({ status: 'model_fallback', model, upstream: res.status, reason });
+                if (!retry && g.model === 'text' && OVERLOADED.has(res.status)) overloaded.push(choice);
+                await queueRetry(n);
                 continue;
             }
             return last;

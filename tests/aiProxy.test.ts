@@ -25,6 +25,7 @@ beforeEach(() => {
         limiter: new RateLimiter(3, 100),
         now: () => 1_000_000,
         log: (e) => logs.push(e),
+        sleep: async () => undefined,
     };
 });
 
@@ -112,8 +113,8 @@ describe('AI proxy handler', () => {
     it('maps upstream quota errors to 429 and other failures to 502', async () => {
         fetchMock.mockResolvedValueOnce(new Response('{}', { status: 429 })).mockResolvedValueOnce(new Response('{}', { status: 429 }));
         expect((await handle(req(mealText), env, deps)).status).toBe(429);
-        // 5xx on every model → 502
-        fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 })).mockResolvedValueOnce(new Response('{}', { status: 500 }));
+        // 5xx on every model, also in the retry round → 502
+        fetchMock.mockImplementation(async () => new Response('{}', { status: 500 }));
         expect((await handle(req(mealText), env, deps)).status).toBe(502);
     });
 
@@ -208,6 +209,43 @@ describe('model fallback', () => {
         expect(f).toHaveBeenCalledTimes(1);
     });
 
+    describe('retry round while the models are overloaded', () => {
+        const overloaded = () => new Response(JSON.stringify({ error: { status: 'UNAVAILABLE' } }), { status: 503 });
+        const models = () => fetchMock.mock.calls.map((c) => String(c[0]).match(/models\/([^:]+)/)![1]);
+
+        it('tries the same models once more, after a pause', async () => {
+            const sleep = vi.fn(async () => undefined);
+            fetchMock.mockResolvedValueOnce(overloaded()).mockResolvedValueOnce(overloaded());
+            const res = await handle(req(mealText), env, { ...deps, sleep });
+            expect(res.status).toBe(200);
+            expect(models()).toEqual(['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash']);
+            expect(sleep).toHaveBeenCalledTimes(1);
+        });
+        it('stops after one retry round', async () => {
+            fetchMock.mockImplementation(async () => overloaded());
+            expect((await handle(req(mealText), env, deps)).status).toBe(502);
+            expect(fetchMock).toHaveBeenCalledTimes(4);
+        });
+        it('does not repeat quota errors or image requests', async () => {
+            fetchMock.mockImplementation(async () => new Response('{}', { status: 429 }));
+            expect((await handle(req(mealText), env, deps)).status).toBe(429);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            fetchMock.mockClear();
+            fetchMock.mockImplementation(async () => overloaded());
+            await handle(req({ task: 'exerciseImage', input: { prompt: 'squat', imagePromptEn: 'squat', name: 'Squat' } }), env, deps);
+            expect(new Set(models()).size).toBe(models().length);
+        });
+        it('does not start a retry that could pass the time budget', async () => {
+            let t = 0;
+            fetchMock.mockImplementation(async () => {
+                t += 35_000;
+                return overloaded();
+            });
+            await handle(req(mealText), env, { ...deps, now: () => t });
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        });
+    });
+
     it('gives every model but the last a short timeout', () => {
         expect(attemptTimeoutMs(0, 2)).toBe(FALLBACK_AFTER_MS);
         expect(attemptTimeoutMs(1, 2)).toBe(40_000);
@@ -293,8 +331,18 @@ describe('workoutPlan muscle groups', () => {
         }
     });
 
+    it('explains "Bilek" to the model, and only when it is selected', async () => {
+        fetchMock.mockResolvedValue(reply([{ name: 'Wrist Curl', description: 'd', keyPoints: [], imagePromptEn: '' }]));
+        expect((await handle(req(plan({ muscleGroups: ['Bilek'] })), env, deps)).status).toBe(200);
+        expect(sentPrompt()).toContain('forearm');
+        fetchMock.mockClear();
+        fetchMock.mockResolvedValue(reply([{ name: 'Curl', description: 'd', keyPoints: [], imagePromptEn: '' }]));
+        await handle(req(plan({ muscleGroups: ['Biceps'] })), env, deps);
+        expect(sentPrompt()).not.toContain('forearm');
+    });
+
     it('rejects empty, unknown or malformed group lists without calling Gemini', async () => {
-        for (const muscleGroups of [[], ['Ön Kol'], 'Göğüs', [1], Array(10).fill('Göğüs')]) {
+        for (const muscleGroups of [[], ['Ön Kol'], 'Göğüs', [1], Array(11).fill('Göğüs')]) {
             const res = await handle(req(plan({ muscleGroups })), env, { ...deps, limiter: new RateLimiter(100, 1000) });
             expect(res.status, JSON.stringify(muscleGroups)).toBe(400);
         }
