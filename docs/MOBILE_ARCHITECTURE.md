@@ -148,6 +148,7 @@ Design (`supabase/functions/ai-proxy/`):
 | INTERNET | app | Supabase, AI function | install-time |
 | ACCESS_NETWORK_STATE | @capacitor/network | offline banner | install-time |
 | CAMERA | app | meal / water photos | runtime, the first time the user chooses "Fotoğraf Çek". First refusal: inline message, the next tap shows the system dialog again. Permanent refusal (Capacitor state `denied`): inline message plus an **"Ayarlara Git"** button that opens Android's App info screen (local plugin `AppSettingsPlugin.java`); on return the permission is re-checked and the camera is never started automatically. The gallery always works. Verified on the emulator on 2026-11-29. |
+| RECORD_AUDIO | @capacitor-community/speech-recognition | voice input in the AI chat | runtime, the first time the user taps the microphone in AI Buddy; same refusal handling as the camera ("Ayarlara Git" when blocked). The audio is processed by the phone's speech service (usually Google); the app only receives text and stores no audio. `android.hardware.microphone` is declared as not required. Not yet tested on a device. |
 | POST_NOTIFICATIONS | local-notifications | water reminders (Android 13+) | runtime, once on first launch (owner request) and again when the user turns reminders on; denial shows how to enable it in Settings |
 | RECEIVE_BOOT_COMPLETED, WAKE_LOCK | local-notifications | keep scheduled reminders after reboot | install-time |
 | VIBRATE | @capacitor/haptics | light haptic feedback | install-time |
