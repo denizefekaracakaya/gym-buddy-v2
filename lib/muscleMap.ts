@@ -52,7 +52,7 @@ const t = (primary: Muscle[], secondary: Muscle[] = []): MuscleTarget => ({ prim
 /** First match wins, so specific movements come before general words. */
 const RULES: [RegExp, MuscleTarget][] = [
     [/calf|calves|baldir|ayak bile/, t(['calves'])],
-    [/farmer/, t(['forearms'], ['traps'])],
+    [/farmer|dead hang/, t(['forearms'], ['traps'])],
     [/wrist|bilek|forearm|onkol|reverse (barbell |dumbbell |cable |ez.?bar )?curl/, t(['forearms'])],
     [/leg curl|hamstring|nordic|bacak curl|bacak bukme/, t(['hamstrings'])],
     [/romanian|\brdl\b|stiff.?leg|good ?morning/, t(['hamstrings'], ['glutes', 'lower_back'])],
