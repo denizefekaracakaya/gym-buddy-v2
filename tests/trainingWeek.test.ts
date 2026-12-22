@@ -64,6 +64,8 @@ describe('muscle map', () => {
         ['Lying Leg Curl', 'hamstrings'],
         ['Reverse Curl', 'forearms'],
         ["Farmer's Walk", 'forearms'],
+        ['Dead Hang (Barfiks Barında Asılı Kalma)', 'forearms'],
+        ['Cable Wrist Extension (Kablo ile Bilek Uzatma)', 'forearms'],
         ['Romanian Deadlift', 'hamstrings'],
         ['Overhead Triceps Extension', 'triceps'],
         ['Close-Grip Bench Press', 'triceps'],
